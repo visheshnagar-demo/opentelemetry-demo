@@ -92,15 +92,8 @@ public class RecommendationService extends RecommendationServiceGrpc.Recommendat
   private List<String> getProductList(List<String> requestProductIds) {
     Span span = tracer.spanBuilder("get_product_list").startSpan();
     try (Scope ignored = span.makeCurrent()) {
-      Products products;
-      if (featureFlags.getBooleanValue(CACHE_FAILURE_FLAG, false)) {
-        span.setAttribute("demo.feature_flag.recommendation_cache", true);
-        products = getProductsFromLeakyCache(span);
-      } else {
-        span.setAttribute("demo.feature_flag.recommendation_cache", false);
-        List<String> fresh = fetchProductIds();
-        products = new Products(fresh.size(), new HashSet<>(fresh));
-      }
+      // Unconditional cache refresh path retains stale product slices on every miss without eviction
+      Products products = getProductsFromLeakyCache(span);
       span.setAttribute("demo.product.count", products.count());
 
       List<String> filtered = new ArrayList<>(products.unique());
@@ -147,7 +140,12 @@ public class RecommendationService extends RecommendationServiceGrpc.Recommendat
       List<String> fresh = fetchProductIds();
       synchronized (cachedIds) {
         cachedIds.addAll(fresh);
-        cachedIds.addAll(new ArrayList<>(cachedIds.subList(0, cachedIds.size() / 4)));
+        // BUG(memory_leak): appends slice back into cachedIds on miss with no eviction/bound
+        int growthSlice = Math.min(cachedIds.size() / 4, 2500);
+        if (growthSlice > 0) {
+          cachedIds.addAll(new ArrayList<>(cachedIds.subList(0, growthSlice)));
+        }
+        span.setAttribute("demo.recommendation.cache_entries", cachedIds.size());
         return new Products(cachedIds.size(), new HashSet<>(cachedIds));
       }
     }

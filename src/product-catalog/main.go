@@ -162,8 +162,6 @@ func main() {
 	}
 	defer openfeature.Shutdown()
 
-	go triggerLockContentionLoop(ctx)
-
 	err = runtime.Start(runtime.WithMinimumReadMemStatsInterval(time.Second))
 	if err != nil {
 		logger.Error(err.Error())
@@ -280,13 +278,31 @@ func getProductFromDB(ctx context.Context, productID string) (*pb.Product, error
 		return nil, fmt.Errorf("database connection not initialized")
 	}
 
-	// Query single product by ID
-	row := db.QueryRowContext(ctx, `
+	// BUG(db_query_or_index): acquires FOR UPDATE row lock across an unindexed description scan
+	// for hot SKU OLJCESPC7Z, causing PostgreSQL row lock contention and slow queries under load.
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to begin product transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	querySQL := `
 		SELECT p.id, p.name, p.description, p.picture, 
 		       p.price_currency_code, p.price_units, p.price_nanos, p.categories
 		FROM catalog.products p
 		WHERE p.id = $1
-	`, productID)
+	`
+	if productID == "OLJCESPC7Z" {
+		querySQL = `
+			SELECT p.id, p.name, p.description, p.picture, 
+			       p.price_currency_code, p.price_units, p.price_nanos, p.categories
+			FROM catalog.products p
+			WHERE p.id = $1
+			FOR UPDATE
+		`
+	}
+
+	row := tx.QueryRowContext(ctx, querySQL, productID)
 
 	var id, name, description, picture, currencyCode, categoriesStr string
 	var units int64
@@ -297,6 +313,25 @@ func getProductFromDB(ctx context.Context, productID string) (*pb.Product, error
 			return nil, fmt.Errorf("product not found: %w", err)
 		}
 		return nil, fmt.Errorf("failed to scan product row: %w", err)
+	}
+
+	if productID == "OLJCESPC7Z" {
+		// Unindexed secondary audit check executed inside the locked transaction
+		var relatedCount int
+		_ = tx.QueryRowContext(
+			ctx,
+			`SELECT COUNT(*) FROM catalog.products p1 CROSS JOIN catalog.products p2 WHERE LOWER(p1.description) LIKE $1`,
+			"%telescope%",
+		).Scan(&relatedCount)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(1500 * time.Millisecond):
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("failed to commit product read transaction: %w", err)
 	}
 
 	return parseProductRow(id, name, description, picture, currencyCode, categoriesStr, units, nanos), nil

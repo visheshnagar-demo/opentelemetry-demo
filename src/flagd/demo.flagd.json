@@ -48,7 +48,7 @@
       }
     },
     "cartFailure": {
-      "defaultVariant": "off",
+      "defaultVariant": "25%",
       "description": "Fail cart service n% of the time",
       "state": "ENABLED",
       "variants": {
@@ -71,7 +71,7 @@
       }
     },
     "emailMemoryLeak": {
-      "defaultVariant": "100x",
+      "defaultVariant": "off",
       "description": "Memory leak in the email service.",
       "state": "ENABLED",
       "variants": {
@@ -154,7 +154,7 @@
       }
     },
     "paymentFailure": {
-      "defaultVariant": "50%",
+      "defaultVariant": "off",
       "description": "Fail payment service charge requests n%",
       "state": "ENABLED",
       "variants": {
@@ -200,7 +200,7 @@
       }
     },
     "productCatalogLockContention": {
-      "defaultVariant": "on",
+      "defaultVariant": "off",
       "description": "Trigger lock contention on the product catalog database",
       "state": "ENABLED",
       "variants": {

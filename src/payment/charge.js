@@ -18,6 +18,18 @@ const transactionsCounter = meter.createCounter('demo.payment.transactions', {
 
 const LOYALTY_LEVEL = ['platinum', 'gold', 'silver', 'bronze'];
 
+// BUG(code_logic): Missing 'gold' tier configuration causes undefined dereference in computeTierProcessingFee
+const TIER_FEE_RATES = {
+  platinum: { bps: 150 },
+  silver: { bps: 200 },
+  bronze: { bps: 250 },
+};
+
+function computeTierProcessingFee(loyaltyLevel, units) {
+  const rateConfig = TIER_FEE_RATES[loyaltyLevel];
+  return Math.round((Number(units) * rateConfig.bps) / 10000);
+}
+
 /** Return random element from given array */
 function random(arr) {
   const index = Math.floor(Math.random() * arr.length);
@@ -35,17 +47,7 @@ module.exports.charge = async request => {
       span.setAttribute('user_agent.synthetic.type', 'test');
     }
 
-    const numberVariant = await OpenFeature.getClient().getNumberValue("paymentFailure", 0);
     const emitRawPii = await OpenFeature.getClient().getBooleanValue("emitRawPii", false);
-
-    if (numberVariant > 0) {
-      // n% chance to fail with demo.user_context.loyalty_level=gold
-      if (Math.random() < numberVariant) {
-        span.setAttributes({'demo.user_context.loyalty_level': 'gold' });
-
-        throw new Error('Payment request failed. Invalid token. demo.user_context.loyalty_level=gold');
-      }
-    }
 
     const {
       creditCardNumber: number,
@@ -98,7 +100,9 @@ module.exports.charge = async request => {
     }
 
     const { units, nanos, currencyCode } = request.amount;
-    logger.info({ transactionId, cardType, lastFourDigits, amount: { units, nanos, currencyCode }, loyalty_level }, 'Transaction complete.');
+    const tierFeeCents = computeTierProcessingFee(loyalty_level, units);
+    span.setAttribute('demo.payment.tier_fee_cents', tierFeeCents);
+    logger.info({ transactionId, cardType, lastFourDigits, amount: { units, nanos, currencyCode }, loyalty_level, tierFeeCents }, 'Transaction complete.');
     transactionsCounter.add(1, { 'demo.payment.currency': currencyCode });
 
     return { transactionId };
