@@ -1,0 +1,22 @@
+services:
+  prometheus:
+    container_name: otel-prometheus
+    networks:
+      default:
+        aliases:
+          - prometheus
+  grafana:
+    container_name: otel-grafana
+    networks:
+      default:
+        aliases:
+          - grafana
+  jaeger:
+    ports:
+      - "16686:16686"
+  opensearch:
+    ports:
+      - "9200:9200"
+  flagd:
+    ports:
+      - "8013:8013"

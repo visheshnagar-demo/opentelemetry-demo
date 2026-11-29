@@ -71,7 +71,7 @@
       }
     },
     "emailMemoryLeak": {
-      "defaultVariant": "off",
+      "defaultVariant": "100x",
       "description": "Memory leak in the email service.",
       "state": "ENABLED",
       "variants": {
@@ -154,7 +154,7 @@
       }
     },
     "paymentFailure": {
-      "defaultVariant": "off",
+      "defaultVariant": "50%",
       "description": "Fail payment service charge requests n%",
       "state": "ENABLED",
       "variants": {
@@ -200,7 +200,7 @@
       }
     },
     "productCatalogLockContention": {
-      "defaultVariant": "off",
+      "defaultVariant": "on",
       "description": "Trigger lock contention on the product catalog database",
       "state": "ENABLED",
       "variants": {

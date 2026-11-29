@@ -7,12 +7,13 @@ import { AttributeNames } from "../enums/AttributeNames";
 
 const { userId } = SessionGateway.getSession();
 
-export class EnduserIdProcessor implements SpanProcessor {
+export class SessionIdProcessor implements SpanProcessor {
     forceFlush(): Promise<void> {
         return Promise.resolve();
     }
 
     onStart(span: Span): void {
+        span.setAttribute(AttributeNames.SESSION_ID, userId);
         span.setAttribute(AttributeNames.ENDUSER_ID, userId);
     }
 

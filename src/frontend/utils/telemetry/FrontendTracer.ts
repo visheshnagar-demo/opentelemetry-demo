@@ -1,103 +1,74 @@
 // Copyright The OpenTelemetry Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { ConsoleInstrumentation } from '@opentelemetry/browser-instrumentation/experimental/console';
-import { DocumentLoadInstrumentation } from '@opentelemetry/browser-instrumentation/experimental/document-load';
-import { ElementTimingInstrumentation } from '@opentelemetry/browser-instrumentation/experimental/element-timing';
-import { ErrorsInstrumentation } from '@opentelemetry/browser-instrumentation/experimental/errors';
-import { FetchInstrumentation } from '@opentelemetry/browser-instrumentation/experimental/fetch';
-import { LongAnimationFrameInstrumentation } from '@opentelemetry/browser-instrumentation/experimental/long-animation-frame';
-import { NavigationInstrumentation } from '@opentelemetry/browser-instrumentation/experimental/navigation';
-import { NavigationTimingInstrumentation } from '@opentelemetry/browser-instrumentation/experimental/navigation-timing';
-import { ResourceTimingInstrumentation } from '@opentelemetry/browser-instrumentation/experimental/resource-timing';
-import { UserActionInstrumentation } from '@opentelemetry/browser-instrumentation/experimental/user-action';
-import { WebVitalsInstrumentation } from '@opentelemetry/browser-instrumentation/experimental/web-vitals';
-import { XhrInstrumentation } from '@opentelemetry/browser-instrumentation/experimental/xhr';
-import { startBrowserSdk } from '@opentelemetry/browser-sdk';
-import { browserDetector } from '@opentelemetry/browser-sdk/browser-detector';
-import {
-  createDocumentLogRecordProcessor,
-  createDocumentSpanProcessor,
-  createLocationDocumentProvider,
-} from '@opentelemetry/browser-sdk/document';
-import {
-  createSessionLogRecordProcessor,
-  createSessionSpanProcessor,
-} from '@opentelemetry/browser-sdk/session';
-import { sessionManager } from './BrowserSession';
-import { EnduserIdLogRecordProcessor } from './EnduserIdLogRecordProcessor';
-import { EnduserIdProcessor } from './EnduserIdProcessor';
+import { context, propagation, trace } from '@opentelemetry/api';
+import { CompositePropagator, W3CBaggagePropagator, W3CTraceContextPropagator } from '@opentelemetry/core';
+import { BatchSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
+import { registerInstrumentations } from '@opentelemetry/instrumentation';
+import { getWebAutoInstrumentations } from '@opentelemetry/auto-instrumentations-web';
+import { defaultResource, resourceFromAttributes, detectResources } from '@opentelemetry/resources';
+import { browserDetector } from '@opentelemetry/opentelemetry-browser-detector';
+import { ATTR_SERVICE_NAME } from '@opentelemetry/semantic-conventions';
+import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
+import { SessionIdProcessor } from './SessionIdProcessor';
 
 const {
   NEXT_PUBLIC_OTEL_SERVICE_NAME = '',
   NEXT_PUBLIC_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = '',
-  NEXT_PUBLIC_OTEL_EXPORTER_OTLP_LOGS_ENDPOINT = '',
   IS_SYNTHETIC_REQUEST = '',
 } = typeof window !== 'undefined' ? window.ENV : {};
 
-const tracesUrl = NEXT_PUBLIC_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT || 'http://localhost:4318/v1/traces';
-const logsUrl = NEXT_PUBLIC_OTEL_EXPORTER_OTLP_LOGS_ENDPOINT || 'http://localhost:4318/v1/logs';
-const exportUrls = [tracesUrl, logsUrl];
-
-const batchProcessorConfig = { scheduledDelayMillis: 500 };
-
 const FrontendTracer = async () => {
-  await sessionManager.start();
+  const { ZoneContextManager } = await import('@opentelemetry/context-zone');
 
-  const documentProvider = createLocationDocumentProvider();
-
-  const sdk = startBrowserSdk({
-    serviceName: NEXT_PUBLIC_OTEL_SERVICE_NAME,
-    resourceAttributes: browserDetector.detect().attributes,
-    traces: {
-      processors: [
-        createSessionSpanProcessor(sessionManager),
-        createDocumentSpanProcessor(documentProvider),
-        new EnduserIdProcessor(),
-      ],
-      exportConfig: { url: tracesUrl },
-      batchProcessorConfig,
-    },
-    logs: {
-      processors: [
-        createSessionLogRecordProcessor(sessionManager),
-        createDocumentLogRecordProcessor(documentProvider),
-        new EnduserIdLogRecordProcessor(),
-      ],
-      exportConfig: { url: logsUrl },
-      batchProcessorConfig,
-    },
-    instrumentations: [
-      new ConsoleInstrumentation(),
-      new ElementTimingInstrumentation(),
-      new ErrorsInstrumentation(),
-      new LongAnimationFrameInstrumentation(),
-      new NavigationInstrumentation(),
-      new NavigationTimingInstrumentation(),
-      new ResourceTimingInstrumentation({ ignoreUrls: exportUrls }),
-      new UserActionInstrumentation(),
-      new WebVitalsInstrumentation({ includeRawAttribution: true, reportAllChanges: true }),
-      new DocumentLoadInstrumentation(),
-      new FetchInstrumentation({
-        propagateTraceHeaderCorsUrls: [/.*/],
-        ignoreUrls: exportUrls,
-        applyCustomAttributesOnSpan(span) {
-          span.setAttribute('demo.synthetic_request', IS_SYNTHETIC_REQUEST);
-        },
+  const resource = defaultResource()
+    .merge(
+      resourceFromAttributes({
+        [ATTR_SERVICE_NAME]: NEXT_PUBLIC_OTEL_SERVICE_NAME,
       }),
-      new XhrInstrumentation({
-        propagateTraceHeaderCorsUrls: [/.*/],
-        ignoreUrls: exportUrls,
-        applyCustomAttributesOnSpan(span) {
-          span.setAttribute('demo.synthetic_request', IS_SYNTHETIC_REQUEST);
-        },
+    )
+    .merge(detectResources({ detectors: [browserDetector] }));
+
+  const tracerProvider = new TracerProvider({
+    resource,
+    spanProcessors: [
+      new SessionIdProcessor(),
+      new BatchSpanProcessor({
+        exporter: new OTLPTraceExporter({
+          url:
+            NEXT_PUBLIC_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT ||
+            'http://localhost:4318/v1/traces',
+        }),
+        scheduledDelayMillis: 500,
       }),
     ],
   });
 
-  if (sdk.invalidConfig) {
-    throw new Error('Browser SDK failed to start due to an invalid configuration');
-  }
+  context.setGlobalContextManager(new ZoneContextManager().enable());
+  propagation.setGlobalPropagator(
+    new CompositePropagator({
+      propagators: [
+        new W3CBaggagePropagator(),
+        new W3CTraceContextPropagator(),
+      ],
+    }),
+  );
+  trace.setGlobalTracerProvider(tracerProvider);
+
+  registerInstrumentations({
+    tracerProvider,
+    instrumentations: [
+      getWebAutoInstrumentations({
+        '@opentelemetry/instrumentation-fetch': {
+          propagateTraceHeaderCorsUrls: /.*/,
+          clearTimingResources: true,
+          applyCustomAttributesOnSpan(span) {
+            span.setAttribute('demo.synthetic_request', IS_SYNTHETIC_REQUEST);
+          },
+        },
+      }),
+    ],
+  });
 };
 
 export default FrontendTracer;
