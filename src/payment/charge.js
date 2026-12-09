@@ -21,6 +21,7 @@ const LOYALTY_LEVEL = ['platinum', 'gold', 'silver', 'bronze'];
 // BUG(code_logic): Missing 'gold' tier configuration causes undefined dereference in computeTierProcessingFee
 const TIER_FEE_RATES = {
   platinum: { bps: 150 },
+  gold: { bps: 175 },
   silver: { bps: 200 },
   bronze: { bps: 250 },
 };
@@ -54,7 +55,7 @@ module.exports.charge = async request => {
       creditCardCvv: cvv,
       creditCardExpirationYear: year,
       creditCardExpirationMonth: month
-    } = request.creditCard;
+    } = request;
     const currentMonth = new Date().getMonth() + 1;
     const currentYear = new Date().getFullYear();
     const lastFourDigits = number.substr(-4);
