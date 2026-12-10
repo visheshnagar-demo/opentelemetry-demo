@@ -292,15 +292,7 @@ func getProductFromDB(ctx context.Context, productID string) (*pb.Product, error
 		FROM catalog.products p
 		WHERE p.id = $1
 	`
-	if productID == "OLJCESPC7Z" {
-		querySQL = `
-			SELECT p.id, p.name, p.description, p.picture, 
-			       p.price_currency_code, p.price_units, p.price_nanos, p.categories
-			FROM catalog.products p
-			WHERE p.id = $1
-			FOR UPDATE
-		`
-	}
+
 
 	row := tx.QueryRowContext(ctx, querySQL, productID)
 
@@ -315,20 +307,7 @@ func getProductFromDB(ctx context.Context, productID string) (*pb.Product, error
 		return nil, fmt.Errorf("failed to scan product row: %w", err)
 	}
 
-	if productID == "OLJCESPC7Z" {
-		// Unindexed secondary audit check executed inside the locked transaction
-		var relatedCount int
-		_ = tx.QueryRowContext(
-			ctx,
-			`SELECT COUNT(*) FROM catalog.products p1 CROSS JOIN catalog.products p2 WHERE LOWER(p1.description) LIKE $1`,
-			"%telescope%",
-		).Scan(&relatedCount)
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(1500 * time.Millisecond):
-		}
-	}
+
 
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("failed to commit product read transaction: %w", err)
