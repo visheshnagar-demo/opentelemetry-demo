@@ -21,6 +21,7 @@ const LOYALTY_LEVEL = ['platinum', 'gold', 'silver', 'bronze'];
 // BUG(code_logic): Missing 'gold' tier configuration causes undefined dereference in computeTierProcessingFee
 const TIER_FEE_RATES = {
   platinum: { bps: 150 },
+  gold: { bps: 175 },
   silver: { bps: 200 },
   bronze: { bps: 250 },
 };
