@@ -139,12 +139,13 @@ public class RecommendationService extends RecommendationServiceGrpc.Recommendat
       logger.info("get_product_list: cache miss");
       List<String> fresh = fetchProductIds();
       synchronized (cachedIds) {
-        cachedIds.addAll(fresh);
-        // BUG(memory_leak): appends slice back into cachedIds on miss with no eviction/bound
-        int growthSlice = Math.min(cachedIds.size() / 4, 2500);
-        if (growthSlice > 0) {
-          cachedIds.addAll(new ArrayList<>(cachedIds.subList(0, growthSlice)));
-        }
+        cachedIds.clear(); // Clear existing entries
+        cachedIds.addAll(fresh); // Add fresh products
+        // Commented out the bug simulation: appends slice back into cachedIds on miss with no eviction/bound
+        // int growthSlice = Math.min(cachedIds.size() / 4, 2500);
+        // if (growthSlice > 0) {
+        //   cachedIds.addAll(new ArrayList<>(cachedIds.subList(0, growthSlice)));
+        // }
         span.setAttribute("demo.recommendation.cache_entries", cachedIds.size());
         return new Products(cachedIds.size(), new HashSet<>(cachedIds));
       }
