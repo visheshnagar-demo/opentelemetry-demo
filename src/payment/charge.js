@@ -22,6 +22,7 @@ const LOYALTY_LEVEL = ['platinum', 'gold', 'silver', 'bronze'];
 const TIER_FEE_RATES = {
   platinum: { bps: 150 },
   silver: { bps: 200 },
+  gold: { bps: 175 },
   bronze: { bps: 250 },
 };
 
