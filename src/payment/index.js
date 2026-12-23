@@ -19,7 +19,7 @@ async function chargeServiceHandler(call, callback) {
     })
     logger.info("Charge request received.")
 
-    const response = await charge.charge(call.request)
+    const response = await charge(call.request)
     callback(null, response)
 
   } catch (err) {
